@@ -8,6 +8,8 @@ can import it without models/legal_clause_classifier existing on disk.
 CLI: python -m src.classification.predict
 """
 
+import threading
+
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
@@ -15,6 +17,7 @@ from src.classification.config import MAX_LENGTH, MODEL_SAVE_PATH
 
 _tokenizer = None
 _model = None
+_load_lock = threading.Lock()
 
 
 class ClassifierNotAvailableError(RuntimeError):
@@ -26,14 +29,21 @@ def _load():
     if _model is not None:
         return _tokenizer, _model
 
-    if not MODEL_SAVE_PATH.exists():
-        raise ClassifierNotAvailableError(
-            f"{MODEL_SAVE_PATH} not found. Run `python -m src.classification.train` first."
-        )
+    # FastAPI runs sync routes in a thread pool, so concurrent first calls
+    # can race here - guard the whole check-then-load with a lock so no
+    # caller ever observes a tokenizer set without its model (or vice versa).
+    with _load_lock:
+        if _model is None:
+            if not MODEL_SAVE_PATH.exists():
+                raise ClassifierNotAvailableError(
+                    f"{MODEL_SAVE_PATH} not found. Run `python -m src.classification.train` first."
+                )
 
-    _tokenizer = AutoTokenizer.from_pretrained(str(MODEL_SAVE_PATH))
-    _model = AutoModelForSequenceClassification.from_pretrained(str(MODEL_SAVE_PATH))
-    _model.eval()
+            tokenizer = AutoTokenizer.from_pretrained(str(MODEL_SAVE_PATH))
+            model = AutoModelForSequenceClassification.from_pretrained(str(MODEL_SAVE_PATH))
+            model.eval()
+            _tokenizer, _model = tokenizer, model
+
     return _tokenizer, _model
 
 

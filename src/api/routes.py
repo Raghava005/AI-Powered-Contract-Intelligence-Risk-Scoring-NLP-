@@ -1,5 +1,6 @@
 import pickle
 import shutil
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -24,10 +25,18 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 # Loaded on first use (not at import time) so importing this module - e.g.
 # from tests, or before build_faiss.py has been run - doesn't crash the
 # whole process just to serve /health.
+#
+# FastAPI runs sync `def` routes (like semantic_search below) in a thread
+# pool, so concurrent first requests can race here. A plain
+# "if _index is None: load everything" check is NOT safe: one thread can
+# see _index already set (by another thread mid-load) while _embedder is
+# still None, and crash with AttributeError. Guard the whole
+# check-then-load with a lock.
 
 _index = None
 _metadata = None
 _embedder = None
+_vector_search_lock = threading.Lock()
 
 
 class VectorSearchNotAvailableError(RuntimeError):
@@ -37,20 +46,28 @@ class VectorSearchNotAvailableError(RuntimeError):
 def _get_vector_search():
     global _index, _metadata, _embedder
 
-    if _index is None:
-        if not FAISS_INDEX_PATH.exists() or not METADATA_PATH.exists():
-            raise VectorSearchNotAvailableError(
-                f"{FAISS_INDEX_PATH} or {METADATA_PATH} not found. Run "
-                "`python -m src.vector_search.build_embeddings` then "
-                "`python -m src.vector_search.build_faiss` first."
-            )
+    if _index is not None:
+        return _index, _metadata, _embedder
 
-        import faiss
+    with _vector_search_lock:
+        if _index is None:
+            if not FAISS_INDEX_PATH.exists() or not METADATA_PATH.exists():
+                raise VectorSearchNotAvailableError(
+                    f"{FAISS_INDEX_PATH} or {METADATA_PATH} not found. Run "
+                    "`python -m src.vector_search.build_embeddings` then "
+                    "`python -m src.vector_search.build_faiss` first."
+                )
 
-        _index = faiss.read_index(str(FAISS_INDEX_PATH))
-        with open(METADATA_PATH, "rb") as f:
-            _metadata = pickle.load(f)
-        _embedder = ContractEmbedder()
+            import faiss
+
+            index = faiss.read_index(str(FAISS_INDEX_PATH))
+            with open(METADATA_PATH, "rb") as f:
+                metadata = pickle.load(f)
+            embedder = ContractEmbedder()
+
+            # Assign only after everything has loaded successfully, so a
+            # concurrent reader never observes a partially-initialized state.
+            _index, _metadata, _embedder = index, metadata, embedder
 
     return _index, _metadata, _embedder
 
