@@ -1,7 +1,7 @@
 import json
 from collections import Counter
 
-from config import DATASET_PATH
+from src.classification.config import DATASET_PATH
 
 
 def clean_text(text):
