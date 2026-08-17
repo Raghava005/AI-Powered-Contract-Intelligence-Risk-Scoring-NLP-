@@ -12,16 +12,20 @@ natively-generated PDFs and scanned/faxed paper agreements.
 """
 
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 import pdfplumber
 from docx import Document
+from dotenv import load_dotenv
 
 from src.common.config import OCR_DPI, OCR_MIN_CHARS_PER_PAGE
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
+
+load_dotenv()  # picks up TESSERACT_CMD from a .env file if present; no-op otherwise
 
 
 @dataclass
@@ -46,6 +50,10 @@ def _ocr_page_image(image) -> str:
         raise OcrDependencyError(
             "pytesseract is not installed. Run `pip install -r requirements.txt`."
         ) from exc
+
+    tesseract_cmd = os.getenv("TESSERACT_CMD")
+    if tesseract_cmd:
+        pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
 
     try:
         return pytesseract.image_to_string(image)
