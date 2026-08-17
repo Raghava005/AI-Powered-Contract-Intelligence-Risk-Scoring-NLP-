@@ -1,76 +1,98 @@
-from pathlib import Path
-import shutil
 import pickle
+import shutil
+from pathlib import Path
 
-import faiss
 import numpy as np
+from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from fastapi import APIRouter, File, UploadFile, HTTPException
-
-from src.api.schemas import SearchRequest, PredictionRequest
-from src.classification.predict import predict_clause
+from src.api.schemas import PredictionRequest, SearchRequest
+from src.classification.predict import ClassifierNotAvailableError, predict_clause
+from src.common.config import API_SUPPORTED_UPLOAD_SUFFIXES, PROJECT_ROOT
+from src.ocr.extract_text import OcrDependencyError, extract_document
+from src.vector_search.config import FAISS_INDEX_PATH, METADATA_PATH
 from src.vector_search.embedder import ContractEmbedder
 
 router = APIRouter()
 
-UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR = PROJECT_ROOT / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
 
 
 # ---------------------------------------------------
-# Load FAISS Once
+# Vector search artifacts - lazy-loaded singletons
 # ---------------------------------------------------
+# Loaded on first use (not at import time) so importing this module - e.g.
+# from tests, or before build_faiss.py has been run - doesn't crash the
+# whole process just to serve /health.
 
-index = faiss.read_index("vector_db/faiss_index.bin")
+_index = None
+_metadata = None
+_embedder = None
 
-with open("vector_db/cuad_metadata.pkl", "rb") as f:
-    metadata = pickle.load(f)
 
-embedder = ContractEmbedder()
+class VectorSearchNotAvailableError(RuntimeError):
+    """Raised when the FAISS index/metadata haven't been built yet."""
+
+
+def _get_vector_search():
+    global _index, _metadata, _embedder
+
+    if _index is None:
+        if not FAISS_INDEX_PATH.exists() or not METADATA_PATH.exists():
+            raise VectorSearchNotAvailableError(
+                f"{FAISS_INDEX_PATH} or {METADATA_PATH} not found. Run "
+                "`python -m src.vector_search.build_embeddings` then "
+                "`python -m src.vector_search.build_faiss` first."
+            )
+
+        import faiss
+
+        _index = faiss.read_index(str(FAISS_INDEX_PATH))
+        with open(METADATA_PATH, "rb") as f:
+            _metadata = pickle.load(f)
+        _embedder = ContractEmbedder()
+
+    return _index, _metadata, _embedder
 
 
 # ---------------------------------------------------
 # Health
 # ---------------------------------------------------
 
+
 @router.get("/health")
 def health():
-    return {
-        "status": "healthy",
-        "service": "Contract Intelligence API"
-    }
+    return {"status": "healthy", "service": "Contract Intelligence API"}
 
 
 @router.get("/version")
 def version():
-    return {
-        "version": "1.0.0"
-    }
+    return {"version": "1.0.0"}
+
+
 @router.get("/info")
 def info():
-
     return {
         "project": "AI-Powered Contract Intelligence",
         "version": "1.1.0",
         "embedding_model": "all-MiniLM-L6-v2",
-        "classifier": "RoBERTa",
+        "classifier": "distilroberta-base (fine-tuned on CUAD clause categories)",
         "vector_database": "FAISS",
-        "status": "Production Ready"
     }
+
 
 # ---------------------------------------------------
 # Upload + Metadata Extraction
 # ---------------------------------------------------
 
+
 @router.post("/upload")
 async def upload_contract(file: UploadFile = File(...)):
+    extension = Path(file.filename or "").suffix.lower()
 
-    extension = Path(file.filename).suffix.lower()
-
-    if extension not in [".pdf", ".docx", ".txt"]:
+    if extension not in API_SUPPORTED_UPLOAD_SUFFIXES | {".txt"}:
         raise HTTPException(
-            status_code=400,
-            detail="Only PDF, DOCX and TXT files are allowed."
+            status_code=400, detail="Only PDF, DOCX and TXT files are allowed."
         )
 
     destination = UPLOAD_DIR / file.filename
@@ -78,35 +100,18 @@ async def upload_contract(file: UploadFile = File(...)):
     with destination.open("wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
-    # ---------------------------------------------------
-    # Dummy Metadata Extraction
-    # ---------------------------------------------------
-
     try:
-
         if extension == ".txt":
-
-            text = destination.read_text(
-                encoding="utf-8",
-                errors="ignore"
-            )
-
+            text = destination.read_text(encoding="utf-8", errors="ignore")
         else:
-            # Placeholder for PDF/DOCX extraction
-            text = (
-                "This agreement shall remain valid for one year. "
-                "Either party may terminate this agreement by giving "
-                "30 days written notice."
-            )
+            text = extract_document(destination)
 
         text = text.strip()
+        if not text:
+            raise HTTPException(status_code=422, detail="No extractable text found in document.")
 
         contract_length = len(text)
-
-        if len(text) > 512:
-            sample_text = text[:512]
-        else:
-            sample_text = text
+        sample_text = text[:512]
 
         label, confidence = predict_clause(sample_text)
 
@@ -116,60 +121,56 @@ async def upload_contract(file: UploadFile = File(...)):
             "location": str(destination),
             "contract_length": contract_length,
             "predicted_clause": label,
-            "confidence": round(confidence, 4)
+            "confidence": round(confidence, 4),
         }
 
-    except Exception as e:
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+    except OcrDependencyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ClassifierNotAvailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------
 # Clause Prediction
 # ---------------------------------------------------
 
+
 @router.post("/predict")
 def predict(request: PredictionRequest):
+    try:
+        label, confidence = predict_clause(request.text)
+    except ClassifierNotAvailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    label, confidence = predict_clause(request.text)
-
-    return {
-        "label": label,
-        "confidence": round(confidence, 4)
-    }
+    return {"label": label, "confidence": round(confidence, 4)}
 
 
 # ---------------------------------------------------
 # Semantic Search
 # ---------------------------------------------------
 
+
 @router.post("/search")
 def semantic_search(request: SearchRequest):
+    try:
+        index, metadata, embedder = _get_vector_search()
+    except VectorSearchNotAvailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    embedding = embedder.generate_embedding(request.query)
-
-    embedding = np.array([embedding], dtype="float32")
-
+    embedding = np.array([embedder.generate_embedding(request.query)], dtype="float32")
     distances, indices = index.search(embedding, 5)
 
-    results = []
+    results = [
+        {
+            "label": metadata[idx]["label"],
+            "similarity": round(float(1 / (1 + distance)), 4),
+            "text": metadata[idx]["text"],
+        }
+        for distance, idx in zip(distances[0], indices[0])
+    ]
 
-    for distance, idx in zip(distances[0], indices[0]):
-
-        similarity = float(1 / (1 + distance))
-
-        results.append(
-            {
-                "label": metadata[idx]["label"],
-                "similarity": round(similarity, 4),
-                "text": metadata[idx]["text"]
-            }
-        )
-
-    return {
-        "query": request.query,
-        "results": results
-    }
+    return {"query": request.query, "results": results}

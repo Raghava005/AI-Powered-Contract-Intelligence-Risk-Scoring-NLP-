@@ -100,3 +100,7 @@ CUAD_CATEGORIES = [
 ]
 
 assert len(CUAD_CATEGORIES) == 41
+
+# --- API (Week 3-4) ---
+API_MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB - generous for scanned contract PDFs
+API_SUPPORTED_UPLOAD_SUFFIXES = {".pdf", ".docx"}
