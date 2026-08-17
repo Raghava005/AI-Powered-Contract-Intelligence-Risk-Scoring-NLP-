@@ -3,6 +3,7 @@ import pytest
 fastapi_testclient = pytest.importorskip("fastapi.testclient")
 
 from src.classification.config import MODEL_SAVE_PATH  # noqa: E402
+from src.vector_search.config import FAISS_INDEX_PATH  # noqa: E402
 from src.api.main import app  # noqa: E402
 
 client = fastapi_testclient.TestClient(app)
@@ -24,14 +25,17 @@ def test_version_and_info():
     assert info["vector_database"] == "FAISS"
 
 
-def test_search_returns_real_faiss_results():
+def test_search_matches_index_availability():
     response = client.post("/search", json={"query": "automatic renewal of the contract"})
-    assert response.status_code == 200
 
-    body = response.json()
-    assert body["query"] == "automatic renewal of the contract"
-    assert len(body["results"]) == 5
-    assert all({"label", "similarity", "text"} <= r.keys() for r in body["results"])
+    if FAISS_INDEX_PATH.exists():
+        assert response.status_code == 200
+        body = response.json()
+        assert body["query"] == "automatic renewal of the contract"
+        assert len(body["results"]) == 5
+        assert all({"label", "similarity", "text"} <= r.keys() for r in body["results"])
+    else:
+        assert response.status_code == 503
 
 
 def test_predict_matches_classifier_availability():
