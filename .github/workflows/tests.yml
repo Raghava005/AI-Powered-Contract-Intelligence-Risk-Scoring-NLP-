@@ -1,0 +1,36 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # tesseract/poppler - Week 1 OCR pipeline (src/ocr/)
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr poppler-utils
+
+      - name: Install Python dependencies
+        run: |
+          pip install -r requirements.txt
+          python -m spacy download en_core_web_sm
+
+      # vector_db/cuad_embeddings.npy is committed; the FAISS index itself
+      # (*.bin) is gitignored and built from it - fast, no network needed.
+      - name: Build FAISS index
+        run: python -m src.vector_search.build_faiss
+
+      # models/legal_clause_classifier is gitignored (not trained in CI -
+      # tests assert a clean 503 instead of a real prediction when absent).
+      - name: Run tests
+        run: pytest tests/ -v
