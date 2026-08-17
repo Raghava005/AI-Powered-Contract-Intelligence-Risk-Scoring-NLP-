@@ -8,6 +8,7 @@ DATA_DIR = PROJECT_ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
 PROCESSED_DIR = DATA_DIR / "processed"
 SAMPLE_DIR = DATA_DIR / "sample"
+LOGS_DIR = PROJECT_ROOT / "logs"
 
 # --- OCR ingestion (Week 1, Day 3-5) ---
 RAW_DOCS_DIR = RAW_DIR / "documents"  # source PDFs/DOCXs dropped in by users

@@ -34,6 +34,15 @@ spacy_model/
 # OCR temp output
 data/ocr_cache/
 
+# Training checkpoints (huge - the best model is already saved to models/
+# separately by src/classification/train.py; keep results/evaluation_results.json)
+results/classifier_checkpoints/
+
+# Runtime artifacts
+logs/
+uploads/
+vector_db/faiss_index.bin
+
 # Jupyter
 .ipynb_checkpoints/
 
