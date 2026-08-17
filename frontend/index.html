@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Contract Intelligence & Risk Scoring</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="header-row">
+      <h1>Contract Intelligence &amp; Risk Scoring</h1>
+      <span id="health-badge" class="health-badge">checking...</span>
+    </div>
+    <p class="subtitle">
+      Upload a contract, classify a clause, or semantically search across CUAD's 13,800+
+      annotated clauses. Full API reference: <a href="/docs" target="_blank" rel="noopener">Swagger UI</a>.
+    </p>
+  </header>
+
+  <main>
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="upload-tab">Upload contract</button>
+      <button class="tab-btn" data-tab="predict-tab">Classify text</button>
+      <button class="tab-btn" data-tab="search-tab">Semantic search</button>
+    </nav>
+
+    <section id="upload-tab" class="tab-panel active card">
+      <h2>Upload a contract</h2>
+      <p class="hint">PDF, DOCX, or TXT. The document is OCR'd/extracted server-side, then the
+        first 512 characters are classified against CUAD's 41 clause categories.</p>
+      <input type="file" id="upload-file" accept=".pdf,.docx,.txt" />
+      <button id="upload-btn">Upload &amp; Analyze</button>
+      <div id="upload-status" class="status"></div>
+      <div id="upload-result" class="result hidden"></div>
+    </section>
+
+    <section id="predict-tab" class="tab-panel card">
+      <h2>Classify a clause</h2>
+      <p class="hint">Paste a single clause and predict which of CUAD's 41 categories it belongs to.</p>
+      <textarea id="predict-text" rows="6"
+        placeholder="e.g. Either party may terminate this agreement by giving thirty days written notice."></textarea>
+      <button id="predict-btn">Classify</button>
+      <div id="predict-status" class="status"></div>
+      <div id="predict-result" class="result hidden"></div>
+    </section>
+
+    <section id="search-tab" class="tab-panel card">
+      <h2>Semantic search</h2>
+      <p class="hint">Search by meaning, not keywords, across every clause in the CUAD dataset.</p>
+      <input type="text" id="search-query" placeholder="e.g. automatic renewal of the contract" />
+      <button id="search-btn">Search</button>
+      <div id="search-status" class="status"></div>
+      <ul id="search-results" class="search-results"></ul>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
