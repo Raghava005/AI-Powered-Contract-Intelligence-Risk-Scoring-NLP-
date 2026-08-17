@@ -1,86 +1,76 @@
+"""Predict a CUAD clause category for a piece of contract text (Week 2).
+
+The model/tokenizer are loaded lazily and cached on first use rather than at
+import time, so importing this module (e.g. from the API) doesn't crash or
+pay the load cost before the trained model is actually needed - and so tests
+can import it without models/legal_clause_classifier existing on disk.
+
+CLI: python -m src.classification.predict
+"""
+
 import torch
-from transformers import AutoTokenizer, AutoModelForSequenceClassification
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-from src.classification.config import MODEL_SAVE_PATH, MAX_LENGTH
+from src.classification.config import MAX_LENGTH, MODEL_SAVE_PATH
 
-
-# ============================================================
-# Load Model & Tokenizer
-# ============================================================
-
-print("=" * 60)
-print("Loading Trained Model...")
-print("=" * 60)
-
-tokenizer = AutoTokenizer.from_pretrained(MODEL_SAVE_PATH)
-
-model = AutoModelForSequenceClassification.from_pretrained(
-    MODEL_SAVE_PATH
-)
-
-model.eval()
-
-print("Model Loaded Successfully!\n")
+_tokenizer = None
+_model = None
 
 
-# ============================================================
-# Prediction Function
-# ============================================================
+class ClassifierNotAvailableError(RuntimeError):
+    """Raised when the fine-tuned clause classifier hasn't been trained yet."""
 
-def predict_clause(text):
+
+def _load():
+    global _tokenizer, _model
+    if _model is not None:
+        return _tokenizer, _model
+
+    if not MODEL_SAVE_PATH.exists():
+        raise ClassifierNotAvailableError(
+            f"{MODEL_SAVE_PATH} not found. Run `python -m src.classification.train` first."
+        )
+
+    _tokenizer = AutoTokenizer.from_pretrained(str(MODEL_SAVE_PATH))
+    _model = AutoModelForSequenceClassification.from_pretrained(str(MODEL_SAVE_PATH))
+    _model.eval()
+    return _tokenizer, _model
+
+
+def predict_clause(text: str) -> tuple[str, float]:
+    tokenizer, model = _load()
 
     inputs = tokenizer(
-        text,
-        return_tensors="pt",
-        truncation=True,
-        padding="max_length",
-        max_length=MAX_LENGTH
+        text, return_tensors="pt", truncation=True, padding="max_length", max_length=MAX_LENGTH
     )
 
     with torch.no_grad():
-
         outputs = model(**inputs)
 
-    probabilities = torch.softmax(
-        outputs.logits,
-        dim=1
-    )
-
-    confidence, prediction = torch.max(
-        probabilities,
-        dim=1
-    )
-
+    probabilities = torch.softmax(outputs.logits, dim=1)
+    confidence, prediction = torch.max(probabilities, dim=1)
     label = model.config.id2label[prediction.item()]
 
     return label, confidence.item()
 
 
-# ============================================================
-# Main Program
-# ============================================================
-
 def main():
-
     print("=" * 60)
     print("AI-Powered Contract Intelligence")
     print("Legal Clause Classification System")
     print("=" * 60)
 
     while True:
-
         print("\nEnter a legal clause for prediction.")
         print("Type 'exit' to quit.\n")
 
         text = input("Clause: ").strip()
 
         if text.lower() == "exit":
-
             print("\nExiting Prediction System...")
             break
 
         if len(text) == 0:
-
             print("Please enter a valid legal clause.")
             continue
 
@@ -88,25 +78,18 @@ def main():
 
         print("\nPrediction Results")
         print("-" * 60)
-
         print(f"Predicted Clause : {label}")
         print(f"Confidence Score : {confidence * 100:.2f}%")
 
         if confidence >= 0.80:
             print("Prediction Quality : High Confidence")
-
         elif confidence >= 0.60:
             print("Prediction Quality : Medium Confidence")
-
         else:
             print("Prediction Quality : Low Confidence")
 
         print("-" * 60)
 
-
-# ============================================================
-# Run
-# ============================================================
 
 if __name__ == "__main__":
     main()
