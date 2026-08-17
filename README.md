@@ -180,3 +180,99 @@ Example semantic search (via `POST /search` or `python -m src.vector_search.sear
 query *"automatic renewal of the contract"* surfaces **Renewal Term** and **Notice Period To
 Terminate Renewal** clauses as the top matches, ranked by embedding similarity - not keyword
 overlap.
+
+## Week 4 progress
+
+- [x] **Day 1-3** — Containerized the API and ML pipeline: `Dockerfile` (Tesseract/poppler +
+      the full ML stack) and `docker-compose.yml`, which volume-mounts `models/`,
+      `vector_db/`, `logs/`, and `uploads/` so gitignored binary artifacts (the fine-tuned
+      classifier, the FAISS index) don't need to be baked into the image.
+- [x] **Day 4-5** — Lightweight static frontend (`frontend/`, no build step) served at `/ui`
+      with tabs for upload, clause classification, and semantic search; Swagger UI is free at
+      `/docs`.
+- [x] **Day 6-7** — Request logging (`src/api/logging_config.py`), a Locust load-testing
+      script (`scripts/load_test.py`), and this documentation pass. Load testing surfaced and
+      fixed a real concurrency bug (see below).
+
+## Running Week 4
+
+### Option A: Docker (recommended - no local Tesseract/poppler/Python install needed)
+
+```powershell
+docker compose up --build
+
+# http://localhost:8000/docs   - Swagger UI
+# http://localhost:8000/ui     - upload / classify / search frontend
+# http://localhost:8000/health - health check
+```
+
+`docker compose` mounts `./models` and `./vector_db` read-only, so a locally-trained
+classifier and FAISS index (see "Running Week 2/3" above) are picked up automatically without
+rebuilding the image.
+
+> Docker build/run was written and reviewed against the Dockerfile/compose spec but not
+> executed end-to-end in the environment this was developed in (no Docker daemon available) -
+> verify `docker compose up --build` locally before relying on it.
+
+### Option B: Run locally with uvicorn
+
+```powershell
+pip install -r requirements.txt
+python -m spacy download en_core_web_sm
+uvicorn src.api.main:app --reload
+```
+
+### API endpoints
+
+| Method | Path               | Description                                                   |
+|--------|---------------------|----------------------------------------------------------------|
+| GET    | `/health`           | Liveness check.                                                |
+| GET    | `/version`           | API version string.                                            |
+| GET    | `/info`              | Project/model metadata.                                        |
+| POST   | `/upload`            | Upload a PDF/DOCX/TXT contract; extracts text and classifies it. |
+| POST   | `/predict`           | `{"text": "..."}` -> predicted clause category + confidence.   |
+| POST   | `/search`            | `{"query": "..."}` -> top 5 semantically similar CUAD clauses. |
+
+`/predict` and `/upload` return `503` (not a crash) if the classifier hasn't been trained yet;
+`/search` does the same if the FAISS index hasn't been built.
+
+### Load testing
+
+```powershell
+locust -f scripts/load_test.py --host http://localhost:8000
+# or headless:
+locust -f scripts/load_test.py --host http://localhost:8000 --headless -u 20 -r 5 -t 60s --csv=logs/load_test
+```
+
+Load testing at just 5 concurrent users initially produced a 5-33% failure rate on `/search` -
+a real race condition in the lazy-loaded FAISS/embedder singleton (one thread could observe
+the index already set while the embedder was still `None`). Fixed with a lock around the whole
+check-then-load block (see git history for `src/api/routes.py`); a re-run at 10 concurrent
+users / 15s produced **0 failures**. `/predict` and `/search` are both CPU-bound transformer
+inference, so latency scales with concurrent load on a single process (median ~4.8s at 10
+concurrent users on a 16-core dev machine) - horizontal scaling (multiple uvicorn workers) or
+GPU inference would be the next step for real production traffic, not something this baseline
+attempts.
+
+### Tests
+
+```powershell
+pytest tests/ -v
+```
+
+## Known limitations
+
+- **No async task queue.** `/upload` runs OCR + classification synchronously in-request, not
+  via Celery as originally scoped - fine for the small/synchronous demo use case here, but
+  large scanned PDFs would block a worker for the OCR pass. `celery` stays commented out in
+  `requirements.txt` until this is actually built.
+- **Classifier trained on a 1000-sample subset**, not the full ~13,800-span CUAD dataset - see
+  [Week 2 progress](#week-2-progress) for measured accuracy/F1 and why.
+- **Model/index artifacts are split between committed and gitignored.**
+  `data/raw/CUAD_v1.json` and `vector_db/cuad_embeddings.npy` / `cuad_metadata.pkl` are
+  committed (needed to reproduce the FAISS index and re-run training); the trained classifier
+  (`models/legal_clause_classifier/`) and the FAISS index itself
+  (`vector_db/faiss_index.bin`) are gitignored binaries you regenerate locally (see "Running
+  Week 2/3" above) or mount into the Docker container.
+- **Docker build unverified end-to-end** in this development environment (no Docker daemon
+  available) - see the note under "Running Week 4" above.
