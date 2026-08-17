@@ -9,25 +9,31 @@ Built on the [CUAD (Contract Understanding Atticus Dataset)](https://www.atticus
 
 ## Tech stack
 
-- **NLP/ML**: Hugging Face Transformers (BERT/RoBERTa), spaCy, PyTorch
-- **Retrieval**: Pinecone/Milvus, LangChain
-- **Backend**: FastAPI, Uvicorn, Celery
-- **Deployment**: Docker, AWS EC2
+- **NLP/ML**: Hugging Face Transformers (DistilRoBERTa), spaCy, PyTorch, scikit-learn
+- **Retrieval**: Sentence-Transformers + FAISS (semantic clause search)
+- **Backend**: FastAPI, Uvicorn *(Celery is not used - `/upload` processes synchronously; see [Week 4 progress](#week-4-progress))*
+- **Deployment**: Docker, docker-compose
 
 ## Project structure
 
 ```
 src/
-  common/       shared config, constants (CUAD category list, paths)
-  data/         CUAD download, preprocessing, tokenization  (Week 1, Day 1-2)
-  ocr/          PDF/DOCX ingestion -> raw text                (Week 1, Day 3-5)
-  ner/          baseline spaCy NER training/eval              (Week 1, Day 6-7)
-scripts/        environment setup scripts
-tests/          pytest unit tests (run against small fixtures, no network needed)
+  common/         shared config, constants (CUAD category list, paths)
+  data/           CUAD download, preprocessing, tokenization  (Week 1, Day 1-2)
+  ocr/            PDF/DOCX ingestion -> raw text                (Week 1, Day 3-5)
+  ner/            baseline spaCy NER training/eval              (Week 1, Day 6-7)
+  classification/ fine-tuned transformer clause classifier      (Week 2)
+  vector_search/  clause embeddings + FAISS semantic search      (Week 3, Day 1-3)
+  api/            FastAPI app: upload/predict/search endpoints   (Week 3, Day 4-7)
+scripts/        environment setup + load testing scripts
+tests/          pytest unit/integration tests (run against small fixtures, no network needed)
 data/
-  raw/          downloaded CUAD_v1.json + source PDFs (gitignored)
+  raw/          CUAD_v1.json (committed) + source PDFs (gitignored)
   processed/    flattened/tokenized training data (gitignored)
   sample/       tiny committed fixtures used by tests
+models/         trained model artifacts (gitignored - binary weights)
+vector_db/      clause embeddings (committed, .npy/.pkl) + FAISS index (gitignored, *.bin)
+results/        evaluation metrics written by src/classification/evaluate.py
 ```
 
 ## Setup
@@ -105,386 +111,72 @@ python -m src.ner.evaluate
 # 4. Extract entities (ORG/DATE from the trained model, MONEY via regex)
 python -m src.ner.baseline_extract "Total fees shall not exceed $2,500,000."
 ```
-# 🚀 Week 2 Deliverables
+## Week 2 progress
 
-✔ Integrated the Official CUAD Dataset
+- [x] **Day 1-4** — Fine-tuned `distilroberta-base` to classify CUAD's 41 legal clause
+      categories. Trains on a fixed 1000-sample subset (800/100/100 train/val/test split) -
+      fine-tuning end-to-end on CUAD's full ~13,800 clause spans is impractical on a laptop
+      CPU, so this is a reproducible baseline rather than a maximized-accuracy model.
+      See `src/classification/train.py`, `config.py`, `dataset.py`.
+- [x] **Day 5-7** — Held-out test-set evaluation and an interactive CLI predictor.
+      See `src/classification/evaluate.py`, `predict.py`.
 
-✔ Implemented text preprocessing pipeline
-
-✔ Cleaned and normalized contract clauses
-
-✔ Encoded legal clause labels
-
-✔ Generated dataset statistics
-
-✔ Created Train / Validation / Test split
-
-✔ Fine-tuned a Transformer model
-
-✔ Evaluated model performance
-
-✔ Built an interactive prediction system
-
----
-
-# ✨ Features
-
-- 📄 Official CUAD Dataset Support
-- 🧹 Automated Text Preprocessing
-- 🏷 Label Encoding
-- 📊 Dataset Statistics
-- 🤖 Transformer-based Legal Clause Classification
-- 📈 Accuracy, Precision, Recall & F1 Evaluation
-- 💾 Model Saving & Loading
-- 🔍 Interactive Clause Prediction
-- 🔁 Reproducible Training Pipeline
-
----
-
-# 🛠 Tech Stack
-
-## Programming Language
-
-- Python
-
-## Machine Learning
-
-- PyTorch
-- Hugging Face Transformers
-- Hugging Face Datasets
-
-## NLP
-
-- RoBERTa / DistilRoBERTa
-- Tokenization
-- Text Normalization
-
-## Evaluation
-
-- Scikit-learn
-
-## Dataset
-
-- Official CUAD Dataset
-
----
-
-# 📂 Project Structure
-
-```text
-AI-Powered-Contract-Intelligence-Risk-Scoring-NLP/
-
-│
-├── data/
-│   ├── raw/
-│   │   └── CUAD_v1.json
-│   ├── processed/
-│
-├── models/
-│   └── legal_clause_classifier/
-│
-├── results/
-│   └── evaluation_results.json
-│
-├── src/
-│   ├── classification/
-│   │   ├── config.py
-│   │   ├── dataset.py
-│   │   ├── train.py
-│   │   ├── evaluate.py
-│   │   └── predict.py
-│   │
-│   ├── ner/
-│   ├── ocr/
-│   └── common/
-│
-├── README.md
-├── requirements.txt
-└── .gitignore
-```
-
----
-
-# 📚 Dataset
-
-This project uses the **Contract Understanding Atticus Dataset (CUAD)**.
-
-### Dataset Highlights
-
-- 500+ Commercial Contracts
-- 41 Legal Clause Categories
-- Real-world Legal Documents
-- Expert Legal Annotations
-
----
-
-# 🔄 Data Preprocessing Pipeline
-
-```
-Official CUAD Dataset
-          │
-          ▼
-Load JSON
-          │
-          ▼
-Remove Impossible Clauses
-          │
-          ▼
-Text Cleaning
-          │
-          ▼
-Whitespace Normalization
-          │
-          ▼
-Label Extraction
-          │
-          ▼
-Label Encoding
-          │
-          ▼
-Dataset Statistics
-```
-
----
-
-# 🤖 Model Training Pipeline
-
-```
-Official CUAD Dataset
-          │
-          ▼
-Preprocessing
-          │
-          ▼
-Tokenization
-          │
-          ▼
-Train / Validation / Test Split
-          │
-          ▼
-Transformer Training
-          │
-          ▼
-Model Evaluation
-          │
-          ▼
-Saved Model
-```
-
----
-
-# ⚙ Model Configuration
-
-| Parameter | Value |
-|-----------|-------|
-| Model | DistilRoBERTa / RoBERTa |
-| Epochs | 3 |
-| Batch Size | 4 |
-| Learning Rate | 2e-5 |
-| Max Sequence Length | 256 |
-| Dataset | Official CUAD |
-
----
-
-# 📈 Evaluation Metrics
-
-The model is evaluated using:
-
-- Accuracy
-- Precision
-- Recall
-- F1 Score
-
-### Sample Evaluation
+**Measured results** (held-out 100-sample test split, not seen during training):
 
 | Metric | Score |
-|---------|------:|
-| Accuracy | 52% |
-| Precision | 44.9% |
-| Recall | 52% |
-| F1 Score | 44.5% |
+|-----------|------:|
+| Accuracy | 55.0% |
+| Precision (weighted) | 39.4% |
+| Recall (weighted) | 55.0% |
+| F1 (weighted) | 43.9% |
 
-> *Results shown are from the current Week 2 training configuration using a subset of the official CUAD dataset.*
+See `results/evaluation_results.json` for the raw numbers from the last `evaluate.py` run.
+Precision trails recall because several of the 41 categories have only 1-6 examples in the
+100-sample test split - the model does reasonably on high-frequency categories (Document Name,
+License Grant, Governing Law) and struggles on rare ones. Training on the full dataset with a
+GPU is the natural next step to close this gap; see [Known limitations](#known-limitations).
 
----
+## Running Week 2
 
-# ▶ Running the Project
+```powershell
+# 1. Fine-tune distilroberta-base on the CUAD clause-classification subset
+#    (~8 min on a 16-core CPU; no GPU required)
+python -m src.classification.train
 
-## Train
+# 2. Evaluate the saved model on the held-out test split
+python -m src.classification.evaluate
 
-```bash
-python src/classification/train.py
+# 3. Interactive clause classification
+python -m src.classification.predict
 ```
 
-## Evaluate
+## Week 3 progress
 
-```bash
-python src/classification/evaluate.py
+- [x] **Day 1-3** — Generated Sentence-Transformer (`all-MiniLM-L6-v2`) embeddings for all
+      13,823 CUAD clause spans and indexed them in a FAISS flat-L2 index for semantic search.
+      See `src/vector_search/`.
+- [x] **Day 4-7** — FastAPI backend exposing upload, clause prediction, and semantic search
+      as REST endpoints, plus health/version/info endpoints and automatic Swagger docs.
+      See `src/api/`.
+
+## Running Week 3
+
+```powershell
+# 1. Generate embeddings for every CUAD clause (already committed under vector_db/ -
+#    only needed if you want to regenerate them)
+python -m src.vector_search.build_embeddings
+
+# 2. Build the FAISS index (gitignored *.bin - run this once after cloning)
+python -m src.vector_search.build_faiss
+
+# 3. Interactive semantic search over the CLI
+python -m src.vector_search.search
+
+# 4. Start the API (see "Running Week 4" below for the full endpoint list + Docker)
+uvicorn src.api.main:app --reload
 ```
 
-## Predict
-
-```bash
-python src/classification/predict.py
-```
-
----
-
-# 💡 Sample Prediction
-
-### Input
-
-```
-Either party may terminate this agreement by giving thirty days written notice.
-```
-
-### Output
-
-```
-Predicted Clause:
-Termination For Convenience
-
-Confidence:
-84.7%
-```
-
-*Sample output for illustration.*
-
----
-
-# 🔮 Future Improvements
-
-- Train on the complete CUAD dataset using GPU resources.
-- Hyperparameter optimization.
-- Multi-label legal clause classification.
-- Named Entity Recognition (NER).
-- FastAPI REST API.
-- Semantic contract search using vector databases.
-- Web dashboard for contract analysis.
-
-## Week 3 - Day 1
-
-- Integrated Sentence Transformers for semantic embeddings.
-- Generated dense vector embeddings for legal contract clauses.
-- Stored embeddings and metadata for semantic retrieval.
-
-## Week 3 - Day 2
-
-- Built a FAISS vector database from generated sentence embeddings.
-- Indexed all legal clause vectors for efficient similarity search.
-- Saved the searchable FAISS index for semantic retrieval.
-
-## Week 3 - Day 3
-
-- Implemented semantic search using FAISS.
-- Added natural language query support.
-- Retrieved top matching legal clauses with similarity scores.
-
-## Week 3 - Day 4
-
-- Initialized FastAPI backend.
-- Added REST API structure.
-- Implemented health and version endpoints.
-- Enabled automatic Swagger documentation.
-
-## Week 3 - Day 5
-
-- Implemented document upload API using FastAPI.
-- Added validation for PDF and DOCX files.
-- Saved uploaded documents for downstream OCR and NLP processing.
-
-Week 3 - Day 6: Contract Intelligence APIs
-Objective
-
-## Implemented REST APIs for contract intelligence using FastAPI.
-
-Features
-Upload contract files
-Predict legal clause category
-Perform semantic search using FAISS
-Health monitoring endpoint
-Version endpoint
-Implemented APIs
-POST /upload
-
-Uploads PDF and DOCX contract files.
-
-POST /predict
-
-Predicts the legal clause category using the trained RoBERTa classifier.
-
-POST /search
-
-Performs semantic search using Sentence Transformers and the FAISS vector database.
-
-GET /health
-
-Checks whether the API service is running.
-
-GET /version
-
-Returns the current API version.
-
-Technologies Used
-FastAPI
-Hugging Face Transformers
-Sentence Transformers
-FAISS
-NumPy
-Python
-Result
-
-Successfully developed and tested REST APIs for contract upload, legal clause prediction, and semantic search.
-
-## Week 3 - Day 7: API Documentation & Project Information
-Objective
-
-Enhanced the API by adding project information and interactive API documentation.
-
-Features Added
-Project information endpoint
-Interactive Swagger UI documentation
-API version information
-Health monitoring
-Upload API
-Prediction API
-Semantic Search API
-New Endpoint
-GET /info
-
-Returns project metadata.
-
-Example Response
-
-{
-    "project": "AI-Powered Contract Intelligence",
-    "version": "1.1.0",
-    "embedding_model": "all-MiniLM-L6-v2",
-    "classifier": "RoBERTa",
-    "vector_database": "FAISS",
-    "status": "Production Ready"
-}
-API Documentation
-
-Swagger UI
-
-http://127.0.0.1:8000/docs
-
-OpenAPI Specification
-
-http://127.0.0.1:8000/openapi.json
-Available APIs
-GET /
-GET /health
-GET /version
-GET /info
-POST /upload
-POST /predict
-POST /search
-Technologies Used
-FastAPI
-Swagger UI (OpenAPI)
-FAISS
-Hugging Face Transformers
-Sentence Transformers
-Python
+Example semantic search (via `POST /search` or `python -m src.vector_search.search`):
+query *"automatic renewal of the contract"* surfaces **Renewal Term** and **Notice Period To
+Terminate Renewal** clauses as the top matches, ranked by embedding similarity - not keyword
+overlap.
