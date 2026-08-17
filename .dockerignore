@@ -1,0 +1,26 @@
+.git/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.vscode/
+
+# Large/local data & model artifacts - mounted as volumes instead (see docker-compose.yml)
+data/raw/*
+!data/raw/.gitkeep
+!data/raw/CUAD_v1.json
+data/processed/*
+!data/processed/.gitkeep
+data/ocr_cache/
+models/
+vector_db/faiss_index.bin
+logs/
+uploads/
+results/
+
+*.md
+tests/
+.env

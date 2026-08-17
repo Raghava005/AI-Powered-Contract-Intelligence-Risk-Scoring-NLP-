@@ -1,0 +1,28 @@
+# Week 4, Day 1-3: single-service orchestration for the API.
+#
+# The frontend (Week 4, Day 4-5) is plain static HTML/JS served by the API
+# itself at /ui (see src/api/main.py), so there's no separate frontend
+# container - one `docker compose up` gets you the API, Swagger docs at
+# /docs, and the highlight-visualization UI at /ui.
+services:
+  api:
+    build: .
+    image: contract-intel-api:latest
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mount a locally-trained classifier and FAISS index without rebuilding
+      # the image - these are gitignored binary artifacts (see Dockerfile).
+      - ./models:/app/models:ro
+      - ./vector_db:/app/vector_db:ro
+      - ./logs:/app/logs
+      - ./uploads:/app/uploads
+    environment:
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
